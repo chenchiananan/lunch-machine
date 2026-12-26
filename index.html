@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>實踐大學美食扭蛋機 • 今天吃什麼？</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+    }
+
+    /* 扭蛋機玻璃罩內球體抖動動畫 */
+    @keyframes shakeBall {
+      0% { transform: translate(0, 0) rotate(0deg); }
+      20% { transform: translate(-6px, -10px) rotate(-18deg); }
+      40% { transform: translate(7px, -4px) rotate(16deg); }
+      60% { transform: translate(-5px, -12px) rotate(-12deg); }
+      80% { transform: translate(6px, -6px) rotate(14deg); }
+      100% { transform: translate(0, 0) rotate(0deg); }
+    }
+
+    .shaking .capsule-ball {
+      animation: shakeBall 0.45s ease-in-out infinite;
+    }
+
+    /* 旋鈕旋轉動畫 */
+    @keyframes turnKnob {
+      0% { transform: rotate(0deg); }
+      50% { transform: rotate(180deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    .knob-spinning {
+      animation: turnKnob 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* 掉出扭蛋動畫 */
+    @keyframes dropCapsule {
+      0% { transform: translateY(-45px) scale(0.4) rotate(-30deg); opacity: 0; }
+      60% { transform: translateY(8px) scale(1.1) rotate(10deg); opacity: 1; }
+      80% { transform: translateY(-4px) scale(0.95) rotate(-5deg); opacity: 1; }
+      100% { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+    }
+
+    .capsule-drop {
+      animation: dropCapsule 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 結果卡片彈出動畫 */
+    @keyframes popModal {
+      0% { transform: scale(0.85) translateY(16px); opacity: 0; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+
+    .modal-pop {
+      animation: popModal 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* 扭蛋雙色球外觀 */
+    .gacha-ball {
+      position: relative;
+      border-radius: 9999px;
+      overflow: hidden;
+      box-shadow: inset -4px -5px 8px rgba(0, 0, 0, 0.2), 0 4px 10px rgba(0, 0, 0, 0.15);
+    }
+    .gacha-ball::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 50%;
+      background: rgba(255, 255, 255, 0.88);
+      border-top: 2px solid rgba(0, 0, 0, 0.15);
+    }
+    .gacha-ball::before {
+      content: '';
+      position: absolute;
+      top: 16%;
+      left: 20%;
+      width: 26%;
+      height: 16%;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.55);
+      transform: rotate(-28deg);
+      z-index: 2;
+    }
+
+    /* 自訂滑桿樣式 */
+    input[type="range"] {
+      accent-color: #f43f5e;
+    }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-rose-50 via-amber-50 to-orange-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 頂部標題列 -->
+  <header class="w-full max-w-5xl mx-auto px-4 pt-6 pb-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+    <div class="flex items-center gap-3">
+      <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-500 to-orange-400 text-white flex items-center justify-center text-xl shadow-md">
+        🎰
+      </div>
+      <div>
+        <h1 class="text-xl sm:text-2xl font-black tracking-tight text-slate-900">
+          實踐大學美食扭蛋機
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-500 font-medium">
+          大直・實踐周邊精選，調整預算轉一顆決定今天吃什麼！
+        </p>
+      </div>
+    </div>
+    <div class="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-full bg-white border border-rose-200 shadow-sm text-xs font-bold text-rose-600">
+      <span>符合預算：</span>
+      <span id="poolCountBadge" class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-mono">0</span>
+      <span>間</span>
+    </div>
+  </header>
+
+  <!-- 主要雙欄區 -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    <!-- 左側：扭蛋機主體 -->
+    <section class="lg:col-span-7 flex flex-col items-center">
+      <div class="w-full max-w-[360px] flex flex-col items-center">
+
+        <!-- 機頂蓋 -->
+        <div class="w-44 h-6 bg-gradient-to-b from-rose-400 to-rose-500 rounded-t-2xl border-2 border-rose-600/30 shadow-inner z-10"></div>
+
+        <!-- 玻璃罩（扭蛋球區） -->
+        <div id="domeContainer" class="relative w-full h-64 bg-gradient-to-b from-sky-100/70 via-white/80 to-slate-100/90 rounded-t-[3rem] rounded-b-xl border-4 border-rose-500 shadow-xl overflow-hidden backdrop-blur-sm flex items-end justify-center p-4">
+          <!-- 玻璃反光 -->
+          <div class="absolute top-4 left-5 w-16 h-24 rounded-full bg-white/50 rotate-[-20deg] pointer-events-none z-20"></div>
+          <div class="absolute top-8 right-6 w-5 h-10 rounded-full bg-white/40 rotate-[18deg] pointer-events-none z-20"></div>
+
+          <!-- 扭蛋球群 -->
+          <div id="ballsLayer" class="relative w-full h-full">
+            <!-- 由 JS 動態產生符合預算的彩色扭蛋球 -->
+          </div>
+
+          <!-- 空狀態提示 -->
+          <div id="emptyDomeMsg" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-white/80 backdrop-blur-xs z-30 p-4 text-center">
+            <span class="text-3xl mb-2">😅</span>
+            <p class="text-sm font-bold text-slate-700">這個預算目前沒有餐廳</p>
+            <p class="text-xs text-slate-500 mt-1">請拉高最高預算試試看！</p>
+          </div>
+        </div>
+
+        <!-- 機身（旋鈕與出口） -->
+        <div class="w-full bg-gradient-to-b from-rose-500 via-rose-500 to-rose-600 rounded-b-3xl border-x-4 border-b-4 border-rose-700/30 shadow-2xl p-5 flex flex-col items-center gap-4 relative">
+          <!-- 價錢標籤裝飾 -->
+          <div class="w-full flex items-center justify-between px-2">
+            <div class="bg-amber-300 text-amber-950 font-black text-xs px-3 py-1 rounded-full shadow-sm border border-amber-400">
+              預算 $<span id="machineMinPrice">0</span>–$<span id="machineMaxPrice">250</span>
+            </div>
+            <div class="text-white/90 text-[11px] font-bold tracking-wider">
+              SHIH CHIEN
+            </div>
+          </div>
+
+          <!-- 中央大旋鈕按鈕 -->
+          <button
+            type="button"
+            id="spinBtn"
+            class="group relative w-28 h-28 rounded-full bg-white border-4 border-amber-300 shadow-[0_8px_0_#d97706,0_14px_24px_rgba(0,0,0,0.3)] active:translate-y-1.5 active:shadow-[0_2px_0_#d97706] transition-all flex items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            aria-label="轉動扭蛋機"
+          >
+            <div id="knobBar" class="w-20 h-7 bg-gradient-to-r from-amber-300 via-amber-400 to-amber-300 rounded-full shadow-inner border border-amber-500/40 flex items-center justify-center">
+              <span class="text-amber-950 font-black text-xs tracking-wider">轉一顆</span>
+            </div>
+          </button>
+
+          <!-- 出蛋口 -->
+          <div class="w-40 h-16 bg-slate-900 rounded-2xl border-4 border-rose-400/60 shadow-inner flex items-center justify-center relative overflow-hidden">
+            <div id="droppedBallSlot" class="flex items-center justify-center">
+              <span class="text-[11px] text-slate-500 font-medium">扭蛋出口</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 機台底座 -->
+        <div class="w-[92%] h-4 bg-rose-800/20 rounded-b-full blur-[1px]"></div>
+      </div>
+    </section>
+
+    <!-- 右側：預算調整與抽籤紀錄 -->
+    <section class="lg:col-span-5 space-y-5">
+
+      <!-- 預算控制面板 -->
+      <div class="bg-white rounded-3xl border border-rose-100 shadow-md p-5 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-black text-slate-900 flex items-center gap-2">
+            <span>💰</span> 調整今日預算
+          </h2>
+          <span class="text-base sm:text-lg font-black text-rose-600 font-mono">
+            NT$ <span id="minBudgetValueText">0</span> – <span id="budgetValueText">250</span>
+          </span>
+        </div>
+
+        <!-- 最低預算（下限）與最高預算（上限）雙滑桿 -->
+        <div class="space-y-3">
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11px] font-bold text-slate-600">
+              <span>最低預算（下限）</span>
+              <span class="font-mono text-rose-500">≥ $<span id="minSliderLabel">0</span></span>
+            </div>
+            <input
+              type="range"
+              id="minBudgetSlider"
+              min="0"
+              max="1000"
+              step="10"
+              value="0"
+              class="w-full h-2.5 bg-rose-100 rounded-lg cursor-pointer"
+              aria-label="最低預算滑桿"
+            />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11px] font-bold text-slate-600">
+              <span>最高預算（上限）</span>
+              <span class="font-mono text-rose-600">≤ $<span id="maxSliderLabel">250</span></span>
+            </div>
+            <input
+              type="range"
+              id="budgetSlider"
+              min="80"
+              max="1200"
+              step="10"
+              value="250"
+              class="w-full h-2.5 bg-rose-100 rounded-lg cursor-pointer"
+              aria-label="最高預算滑桿"
+            />
+            <div class="flex justify-between text-[11px] font-bold text-slate-400 font-mono">
+              <span>$0 / $80</span>
+              <span>$300</span>
+              <span>$600</span>
+              <span>$1200+</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 快捷預算按鈕 -->
+        <div class="grid grid-cols-4 gap-2 pt-1">
+          <button type="button" data-min="0" data-budget="120" class="preset-btn py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 text-xs font-bold text-slate-700 transition cursor-pointer">
+            銅板價<br><span class="text-[10px] font-mono text-slate-500">$0–$120</span>
+          </button>
+          <button type="button" data-min="0" data-budget="200" class="preset-btn py-2 px-1 rounded-xl border border-rose-300 bg-rose-50 text-xs font-bold text-rose-700 transition cursor-pointer">
+            200內<br><span class="text-[10px] font-mono text-rose-500">$0–$200</span>
+          </button>
+          <button type="button" data-min="150" data-budget="500" class="preset-btn py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 text-xs font-bold text-slate-700 transition cursor-pointer">
+            吃好點<br><span class="text-[10px] font-mono text-slate-500">$150–$500</span>
+          </button>
+          <button type="button" data-min="0" data-budget="1200" class="preset-btn py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 text-xs font-bold text-slate-700 transition cursor-pointer">
+            慶祝聚餐<br><span class="text-[10px] font-mono text-slate-500">不限</span>
+          </button>
+        </div>
+
+        <!-- 類型篩選 -->
+        <div class="pt-2 border-t border-slate-100">
+          <div class="text-xs font-bold text-slate-600 mb-2">想吃的類型</div>
+          <div class="flex flex-wrap gap-1.5" id="categoryFilter">
+            <button type="button" data-cat="全部" class="cat-btn px-3 py-1 rounded-full text-xs font-bold bg-slate-900 text-white cursor-pointer">全部</button>
+            <button type="button" data-cat="小吃麵食" class="cat-btn px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">小吃麵食</button>
+            <button type="button" data-cat="正餐合菜" class="cat-btn px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">正餐合菜</button>
+            <button type="button" data-cat="早午餐咖啡" class="cat-btn px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">早午餐咖啡</button>
+            <button type="button" data-cat="聚餐牛排" class="cat-btn px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">聚餐牛排</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 符合預算的餐廳預覽清單 -->
+      <div class="bg-white rounded-3xl border border-rose-100 shadow-md p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-black text-slate-900">扭蛋池清單</h3>
+          <span class="text-[11px] font-medium text-slate-400">點選按鈕隨機抽出</span>
+        </div>
+        <div id="restaurantPoolList" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+          <!-- JS 渲染 -->
+        </div>
+      </div>
+
+      <!-- 抽籤紀錄 -->
+      <div class="bg-white rounded-3xl border border-rose-100 shadow-md p-5">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-black text-slate-900">最近抽出紀錄</h3>
+          <button type="button" id="clearHistoryBtn" class="text-[11px] font-bold text-slate-400 hover:text-rose-500 cursor-pointer">清除</button>
+        </div>
+        <div id="historyContainer" class="flex flex-wrap gap-1.5 text-xs">
+          <span class="text-slate-400 italic">還沒轉扭蛋喔！</span>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- 抽中結果彈窗 -->
+  <div id="resultModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="modal-pop bg-white rounded-3xl border-2 border-rose-200 shadow-2xl max-w-sm w-full p-6 text-center relative overflow-hidden">
+      <!-- 頂部彩帶背景 -->
+      <div class="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-rose-400 via-amber-400 to-sky-400"></div>
+
+      <div id="modalBallPreview" class="w-16 h-16 gacha-ball mx-auto mb-3 shadow-lg"></div>
+      <div class="text-xs font-black tracking-widest text-rose-500 uppercase">🎉 今日就吃這家！</div>
+      <h2 id="modalName" class="text-2xl font-black text-slate-900 mt-1">餐廳名稱</h2>
+
+      <div class="flex items-center justify-center gap-2 mt-2 text-xs font-bold">
+        <span id="modalCategory" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">分類</span>
+        <span id="modalPrice" class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono">$100</span>
+      </div>
+
+      <div class="mt-4 bg-slate-50 border border-slate-100 rounded-2xl p-3.5 text-left space-y-1.5 text-xs text-slate-600">
+        <div><strong class="text-slate-800">招牌必點：</strong><span id="modalMustTry">--</span></div>
+        <div><strong class="text-slate-800">位置距離：</strong><span id="modalLocation">--</span></div>
+      </div>
+
+      <div class="mt-5 flex items-center gap-2.5">
+        <a
+          id="modalMapLink"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition"
+        >
+          📍 Google 地圖
+        </a>
+        <button
+          type="button"
+          id="modalSpinAgainBtn"
+          class="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold shadow transition cursor-pointer"
+        >
+          再轉一次
+        </button>
+      </div>
+      <button
+        type="button"
+        id="modalCloseBtn"
+        class="mt-3 text-xs font-semibold text-slate-400 hover:text-slate-600 cursor-pointer"
+      >
+        關閉視窗
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * 實踐大學與大直周邊精選餐廳資料庫
+     * avgPrice 為預估每人平均消費 (NT$)
+     */
+    const RESTAURANTS = [
+      // === 小吃麵食（銅板價 ~ 小資餐）===
+      { name: '花花豆漿', avgPrice: 85, priceLabel: '$60–$110', category: '小吃麵食', mustTry: '現烤燒餅油條、現擀蛋餅', location: '北安路巷弄（步行約 5 分鐘）', color: '#fb7185' },
+      { name: '兄弟麵館', avgPrice: 120, priceLabel: '$80–$160', category: '小吃麵食', mustTry: '荊芥蝦油麵、雞蓉蛋醬麵、紹興雞腿湯', location: '大直街巷弄（實踐大學旁）', color: '#f59e0b' },
+      { name: '台發切仔麵', avgPrice: 140, priceLabel: '$90–$190', category: '小吃麵食', mustTry: '白斬雞、煙燻雞、切仔麵', location: '北安路巷弄（步行約 6 分鐘）', color: '#38bdf8' },
+      { name: '大直黑輪攤', avgPrice: 90, priceLabel: '$60–$120', category: '小吃麵食', mustTry: '關東煮、甜不辣、米血', location: '大直街（實踐大學旁）', color: '#fb923c' },
+      { name: '大直無名蛋餅', avgPrice: 65, priceLabel: '$45–$85', category: '小吃麵食', mustTry: '古早味粉漿蛋餅、豆漿', location: '北安路 588 巷', color: '#facc15' },
+      { name: '巧婦水餃', avgPrice: 100, priceLabel: '$70–$130', category: '小吃麵食', mustTry: '高麗菜水餃、酸辣湯', location: '大直街巷弄', color: '#34d399' },
+      { name: '老地方麵線', avgPrice: 75, priceLabel: '$55–$95', category: '小吃麵食', mustTry: '大腸蚵仔麵線、甜不辣', location: '大直市場周邊', color: '#f472b6' },
+      { name: '阿英滷味', avgPrice: 110, priceLabel: '$80–$150', category: '小吃麵食', mustTry: '王子麵、鴨血、豆皮', location: '大直街夜市口', color: '#a78bfa' },
+      { name: '台灣第一家鹽酥雞 大直總店', avgPrice: 150, priceLabel: '$100–$200', category: '小吃麵食', mustTry: '鹽酥雞、魷魚、百頁豆腐', location: '北安路（大直站旁）', color: '#ef4444' },
+      { name: '晴光紅豆餅 大直店', avgPrice: 50, priceLabel: '$30–$70', category: '小吃麵食', mustTry: '奶油紅豆餅、蘿蔔絲餅', location: '大直街', color: '#fb7185' },
+      { name: '愛弟豆花', avgPrice: 70, priceLabel: '$50–$90', category: '小吃麵食', mustTry: '花生豆花、粉圓檸檬豆花', location: '北安路 542 號', color: '#38bdf8' },
+      { name: '大直傳統豆花', avgPrice: 65, priceLabel: '$50–$85', category: '小吃麵食', mustTry: '綜合豆花、芋圓', location: '大直街巷弄', color: '#60a5fa' },
+      { name: '實踐側門雞排', avgPrice: 95, priceLabel: '$75–$115', category: '小吃麵食', mustTry: '脆皮雞排、地瓜薯條', location: '大直街（實踐側門）', color: '#f59e0b' },
+      { name: '大直福州乾拌麵', avgPrice: 105, priceLabel: '$70–$140', category: '小吃麵食', mustTry: '福州乾拌麵、餛飩蛋包湯', location: '北安路巷弄', color: '#2dd4bf' },
+      { name: '頂好紫琳蒸餃風味館 大直店', avgPrice: 130, priceLabel: '$90–$170', category: '小吃麵食', mustTry: '鮮肉蒸餃、鍋貼、小米粥', location: '大直街商圈', color: '#818cf8' },
+      { name: '廖家牛肉麵（大直分店參考）', avgPrice: 190, priceLabel: '$150–$230', category: '小吃麵食', mustTry: '清燉牛肉麵、豆干海帶', location: '大直北安路周邊', color: '#e879f9' },
+      { name: '老山東手工水餃', avgPrice: 120, priceLabel: '$85–$155', category: '小吃麵食', mustTry: '韭菜豬肉水餃、牛肚', location: '北安路', color: '#fb923c' },
+      { name: '大直街無名飯糰', avgPrice: 60, priceLabel: '$45–$75', category: '小吃麵食', mustTry: '紫米飯糰、滷蛋飯糰', location: '大直街早餐街', color: '#facc15' },
+      { name: '大直鴨肉羹', avgPrice: 95, priceLabel: '$70–$120', category: '小吃麵食', mustTry: '生炒鴨肉羹、鴨肉飯', location: '大直街巷弄', color: '#fb7185' },
+      { name: '大直街潤餅捲', avgPrice: 70, priceLabel: '$55–$85', category: '小吃麵食', mustTry: '古早味原味潤餅、辣味潤餅', location: '大直街商圈', color: '#34d399' },
+      { name: '北安路無名米粉湯', avgPrice: 85, priceLabel: '$60–$110', category: '小吃麵食', mustTry: '米粉湯、黑白切、嘴邊肉', location: '北安路巷弄', color: '#38bdf8' },
+      { name: '大直蔥抓餅小攤', avgPrice: 55, priceLabel: '$40–$75', category: '小吃麵食', mustTry: '九層塔蛋抓餅、起司抓餅', location: '實踐大學周邊', color: '#f59e0b' },
+      { name: '實踐正門炒飯炒麵', avgPrice: 115, priceLabel: '$90–$140', category: '小吃麵食', mustTry: '肉絲蛋炒飯、什錦炒麵', location: '大直街（實踐正門旁）', color: '#a78bfa' },
+      { name: '大直烤玉米與臭豆腐', avgPrice: 90, priceLabel: '$65–$115', category: '小吃麵食', mustTry: '酥炸臭豆腐、泡菜', location: '大直街夜市口', color: '#f472b6' },
+      { name: '北安路鐵板麵早餐', avgPrice: 80, priceLabel: '$60–$105', category: '小吃麵食', mustTry: '黑胡椒鐵板麵加蛋、大冰奶', location: '北安路', color: '#2dd4bf' },
+
+      // === 正餐合菜（便當、簡餐、中式、日式、異國）===
+      { name: '大直小館', avgPrice: 280, priceLabel: '$200–$380', category: '正餐合菜', mustTry: '秘製紙包雞、XO 炒蘿蔔糕、蟹黃豆腐煲', location: '捷運大直站 1 號出口旁', color: '#a78bfa' },
+      { name: '實踐咖哩飯專賣', avgPrice: 150, priceLabel: '$120–$190', category: '正餐合菜', mustTry: '唐揚雞歐姆蛋咖哩、豬排咖哩', location: '大直街 62 巷', color: '#f59e0b' },
+      { name: '創義麵 大直店', avgPrice: 240, priceLabel: '$180–$300', category: '正餐合菜', mustTry: '蒜辣白酒蛤蜊麵、粉紅醬雞肉麵', location: '大直街（實踐大學正對面）', color: '#fb7185' },
+      { name: '加分100%浜中特選昆布鍋物 大直店', avgPrice: 360, priceLabel: '$300–$420', category: '正餐合菜', mustTry: '義式白醬鍋、昆布鍋', location: '北安路 538 號', color: '#2dd4bf' },
+      { name: '大直拉麵（豚骨系）', avgPrice: 250, priceLabel: '$190–$320', category: '正餐合菜', mustTry: '濃厚豚骨拉麵、叉燒飯', location: '北安路巷弄', color: '#ef4444' },
+      { name: '日出茶太／簡餐食堂', avgPrice: 170, priceLabel: '$130–$220', category: '正餐合菜', mustTry: '酥炸排骨飯、控肉便當', location: '大直街', color: '#fb923c' },
+      { name: '八方雲集 大直店', avgPrice: 110, priceLabel: '$75–$150', category: '正餐合菜', mustTry: '招牌鍋貼、韓式辣味水餃', location: '北安路', color: '#38bdf8' },
+      { name: '吉野家 大直店', avgPrice: 165, priceLabel: '$120–$220', category: '正餐合菜', mustTry: '牛丼套餐、壽喜燒鍋', location: '捷運大直站旁', color: '#facc15' },
+      { name: '摩斯漢堡 大直店', avgPrice: 180, priceLabel: '$130–$230', category: '正餐合菜', mustTry: '海洋珍珠堡、紅茶、雞塊', location: '北安路（大直站 1 號出口）', color: '#34d399' },
+      { name: '大直泰式風味館', avgPrice: 260, priceLabel: '$180–$350', category: '正餐合菜', mustTry: '打拋豬肉飯、月亮蝦餅', location: '大直街巷弄', color: '#f472b6' },
+      { name: '韓式石鍋拌飯小館', avgPrice: 210, priceLabel: '$160–$260', category: '正餐合菜', mustTry: '起司泡菜鍋、銅盤烤肉', location: '大直街', color: '#ef4444' },
+      { name: '越南河粉小棧 大直店', avgPrice: 145, priceLabel: '$110–$180', category: '正餐合菜', mustTry: '生牛肉河粉、炸春捲', location: '北安路 588 巷', color: '#34d399' },
+      { name: '小倉屋鰻魚飯', avgPrice: 520, priceLabel: '$380–$680', category: '正餐合菜', mustTry: '關西流派炭烤鰻魚飯三吃', location: '春大直 1F', color: '#f472b6' },
+      { name: '九華樓', avgPrice: 900, priceLabel: '$700–$1,200', category: '正餐合菜', mustTry: '華泰片皮鴨、荸薺鴨鬆', location: '春大直 3F', color: '#e879f9' },
+      { name: '朧粵 LONGYUE', avgPrice: 1200, priceLabel: '$1,000–$2,000+', category: '正餐合菜', mustTry: '片皮鴨二吃、松露和牛炒飯', location: '春大直 2F', color: '#facc15' },
+      { name: '鳥哲 燒物專門店（大直周邊）', avgPrice: 750, priceLabel: '$600–$950', category: '正餐合菜', mustTry: '桂丁雞串燒、白肝、雞白湯', location: '大直周邊', color: '#818cf8' },
+      { name: '大直居酒屋（夜貓子食堂）', avgPrice: 620, priceLabel: '$450–$800', category: '正餐合菜', mustTry: '明太子雞腿串、烤中卷', location: '北安路巷弄', color: '#a78bfa' },
+      { name: 'Sukiya 食其家 大直店', avgPrice: 140, priceLabel: '$100–$190', category: '正餐合菜', mustTry: '蔥溫玉牛丼、可樂餅', location: '北安路周邊', color: '#fb923c' },
+      { name: 'Subway 大直店', avgPrice: 155, priceLabel: '$115–$200', category: '正餐合菜', mustTry: '照燒雞肉潛艇堡、餅乾', location: '大直街商圈', color: '#22c55e' },
+      { name: '大直市場滷肉飯', avgPrice: 95, priceLabel: '$65–$130', category: '正餐合菜', mustTry: '手切滷肉飯、油豆腐、貢丸湯', location: '大直市場', color: '#f59e0b' },
+
+      // === 早午餐咖啡 ===
+      { name: 'Caffè Fortuna', avgPrice: 260, priceLabel: '$180–$340', category: '早午餐咖啡', mustTry: '融心巴斯克蛋糕、綿密西西里咖啡', location: '敬業一路（劍南路站周邊）', color: '#34d399' },
+      { name: '波赫士領地精品咖啡館', avgPrice: 360, priceLabel: '$250–$480', category: '早午餐咖啡', mustTry: '提拉米蘇、限量法式千層、早午餐', location: '明水路（步行約 8 分鐘）', color: '#fb923c' },
+      { name: 'Woolloomooloo Dazhi', avgPrice: 420, priceLabel: '$300–$550', category: '早午餐咖啡', mustTry: '小白咖啡 Flat White、經典早午餐盤', location: '春大直 1F', color: '#60a5fa' },
+      { name: 'POPEYE 波派早午餐', avgPrice: 135, priceLabel: '$90–$180', category: '早午餐咖啡', mustTry: '總匯三明治、卡啦雞腿堡', location: '大直街', color: '#fb7185' },
+      { name: 'Q Burger 大直店', avgPrice: 120, priceLabel: '$80–$160', category: '早午餐咖啡', mustTry: '脆雞吐司、嫩蛋捲餅', location: '北安路巷弄', color: '#facc15' },
+      { name: '路易莎咖啡 大直實踐門市', avgPrice: 145, priceLabel: '$95–$200', category: '早午餐咖啡', mustTry: '莊園拿鐵、磚壓三明治', location: '大直街', color: '#38bdf8' },
+      { name: '星巴克 大直北安門市', avgPrice: 185, priceLabel: '$130–$240', category: '早午餐咖啡', mustTry: '燕麥奶那堤、檸檬塔', location: '北安路（大直站旁）', color: '#10b981' },
+      { name: 'cama café 大直店', avgPrice: 110, priceLabel: '$70–$150', category: '早午餐咖啡', mustTry: '經典黑咖啡、重乳酪拿鐵', location: '北安路', color: '#f59e0b' },
+      { name: 'Dazhi Bakehouse 烘焙坊', avgPrice: 190, priceLabel: '$120–$260', category: '早午餐咖啡', mustTry: '可頌、肉桂捲、手沖咖啡', location: '明水路周邊', color: '#a78bfa' },
+      { name: '貳樓 Second Floor 大直周邊', avgPrice: 480, priceLabel: '$350–$620', category: '早午餐咖啡', mustTry: '橙香丹麥法式吐司、義大利麵', location: '大直／內湖交界', color: '#f472b6' },
+
+      // === 聚餐牛排 ===
+      { name: '頁小館 Restaurant Page', avgPrice: 680, priceLabel: '$500–$850', category: '聚餐牛排', mustTry: '蒜味薯條配香蔥雞汁美乃滋、桶仔雞燉飯', location: '北安路巷弄（大直站步行 4 分鐘）', color: '#2dd4bf' },
+      { name: '雅室牛排大直旗艦店', avgPrice: 1050, priceLabel: '$800–$1,500', category: '聚餐牛排', mustTry: '酥皮蘑菇濃湯、高溫煎烤牛排', location: '春大直 2F', color: '#ef4444' },
+      { name: '牛琅溫體牛火鍋專賣', avgPrice: 1100, priceLabel: '$850–$1,400', category: '聚餐牛排', mustTry: '冷藏直送溫體牛火鍋', location: '春大直 3F', color: '#14b8a6' },
+      { name: '茹絲葵牛排館 大直店', avgPrice: 1200, priceLabel: '$1,500+', category: '聚餐牛排', mustTry: '肋眼牛排、奶油菠菜', location: '樂群三路（劍南路站周邊）', color: '#818cf8' },
+      { name: '孫東寶台式牛排 大直店', avgPrice: 280, priceLabel: '$200–$360', category: '聚餐牛排', mustTry: '主廚牛排、玉米濃湯、餐包', location: '北安路', color: '#fb923c' },
+      { name: 'My灶／台菜聚餐推薦', avgPrice: 650, priceLabel: '$480–$850', category: '聚餐牛排', mustTry: '滷肉飯、三杯中卷、蒼蠅頭', location: '大直周邊', color: '#f59e0b' },
+      { name: '教父牛排 Danny\'s Steakhouse', avgPrice: 1200, priceLabel: '$1,800+', category: '聚餐牛排', mustTry: '美國頂級老饕牛排、龍蝦湯', location: '樂群三路（劍南路站）', color: '#e11d48' },
+      { name: 'RAW（大直赫士盟大樓）', avgPrice: 1200, priceLabel: '$2,000+', category: '聚餐牛排', mustTry: '季節限定當代台灣料理套餐', location: '樂群三路 301 號', color: '#6366f1' }
+    ];
+
+    // DOM 元素
+    const minBudgetSlider = document.getElementById('minBudgetSlider');
+    const budgetSlider = document.getElementById('budgetSlider');
+    const minBudgetValueText = document.getElementById('minBudgetValueText');
+    const budgetValueText = document.getElementById('budgetValueText');
+    const minSliderLabel = document.getElementById('minSliderLabel');
+    const maxSliderLabel = document.getElementById('maxSliderLabel');
+    const machineMinPrice = document.getElementById('machineMinPrice');
+    const machineMaxPrice = document.getElementById('machineMaxPrice');
+    const poolCountBadge = document.getElementById('poolCountBadge');
+    const ballsLayer = document.getElementById('ballsLayer');
+    const emptyDomeMsg = document.getElementById('emptyDomeMsg');
+    const domeContainer = document.getElementById('domeContainer');
+    const spinBtn = document.getElementById('spinBtn');
+    const knobBar = document.getElementById('knobBar');
+    const droppedBallSlot = document.getElementById('droppedBallSlot');
+    const restaurantPoolList = document.getElementById('restaurantPoolList');
+    const historyContainer = document.getElementById('historyContainer');
+    const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
+    // Modal 元素
+    const resultModal = document.getElementById('resultModal');
+    const modalBallPreview = document.getElementById('modalBallPreview');
+    const modalName = document.getElementById('modalName');
+    const modalCategory = document.getElementById('modalCategory');
+    const modalPrice = document.getElementById('modalPrice');
+    const modalMustTry = document.getElementById('modalMustTry');
+    const modalLocation = document.getElementById('modalLocation');
+    const modalMapLink = document.getElementById('modalMapLink');
+    const modalSpinAgainBtn = document.getElementById('modalSpinAgainBtn');
+    let minBudget = 0;
+    let maxBudget = 250;
+    let selectedCategory = '全部';
+    let isSpinning = false;
+    let historyList = [];
+
+    function getFilteredRestaurants() {
+      return RESTAURANTS.filter(r => {
+        const aboveMin = r.avgPrice >= minBudget;
+        const withinBudget = maxBudget >= 1200 ? true : r.avgPrice <= maxBudget;
+        const matchCat = selectedCategory === '全部' || r.category === selectedCategory;
+        return aboveMin && withinBudget && matchCat;
+      });
+    }
+
+    function renderDomeBalls(list) {
+      ballsLayer.innerHTML = '';
+      if (list.length === 0) {
+        emptyDomeMsg.classList.remove('hidden');
+        spinBtn.disabled = true;
+        return;
+      }
+      emptyDomeMsg.classList.add('hidden');
+      spinBtn.disabled = false;
+
+      // 在玻璃罩底部自然堆疊排列彩色扭蛋球（最多顯示 18 顆代表，避免 55+ 間擠爆畫面）
+      const positions = [
+        { left: '8%', bottom: '6%', size: 54 },
+        { left: '28%', bottom: '4%', size: 58 },
+        { left: '50%', bottom: '5%', size: 56 },
+        { left: '72%', bottom: '6%', size: 54 },
+        { left: '16%', bottom: '28%', size: 52 },
+        { left: '38%', bottom: '26%', size: 56 },
+        { left: '61%', bottom: '28%', size: 54 },
+        { left: '80%', bottom: '26%', size: 48 },
+        { left: '26%', bottom: '48%', size: 50 },
+        { left: '49%', bottom: '47%', size: 52 },
+        { left: '68%', bottom: '49%', size: 48 },
+        { left: '10%', bottom: '48%', size: 46 },
+        { left: '36%', bottom: '67%', size: 46 },
+        { left: '58%', bottom: '66%', size: 46 },
+        { left: '18%', bottom: '65%', size: 42 },
+        { left: '76%', bottom: '64%', size: 42 },
+        { left: '44%', bottom: '80%', size: 40 },
+        { left: '28%', bottom: '82%', size: 38 }
+      ];
+
+      list.slice(0, positions.length).forEach((item, idx) => {
+        const pos = positions[idx % positions.length];
+        const ball = document.createElement('div');
+        ball.className = 'gacha-ball capsule-ball absolute transition-transform duration-300';
+        ball.style.width = `${pos.size}px`;
+        ball.style.height = `${pos.size}px`;
+        ball.style.left = pos.left;
+        ball.style.bottom = pos.bottom;
+        ball.style.backgroundColor = item.color;
+        ball.style.animationDelay = `${(idx % 5) * 0.06}s`;
+        ball.title = `${item.name} (${item.priceLabel})`;
+        ballsLayer.appendChild(ball);
+      });
+    }
+
+    function renderPoolList(list) {
+      poolCountBadge.textContent = list.length;
+      if (list.length === 0) {
+        restaurantPoolList.innerHTML = '<div class="text-xs text-slate-400 text-center py-4">沒有符合條件的餐廳</div>';
+        return;
+      }
+      restaurantPoolList.innerHTML = list.map(r => `
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-3 h-3 rounded-full shrink-0" style="background:${r.color}"></span>
+            <div class="truncate">
+              <div class="text-xs font-bold text-slate-800 truncate">${r.name}</div>
+              <div class="text-[10px] text-slate-500 truncate">${r.category} • ${r.mustTry}</div>
+            </div>
+          </div>
+          <span class="text-[11px] font-mono font-bold text-emerald-700 shrink-0">${r.priceLabel}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderHistory() {
+      if (historyList.length === 0) {
+        historyContainer.innerHTML = '<span class="text-slate-400 italic">還沒轉扭蛋喔！</span>';
+        return;
+      }
+      historyContainer.innerHTML = historyList.map(r => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 font-bold">
+          <span class="w-2 h-2 rounded-full" style="background:${r.color}"></span>
+          ${r.name}
+        </span>
+      `).join('');
+    }
+
+    function updateAll() {
+      const displayMax = maxBudget >= 1200 ? '不限' : maxBudget;
+      minBudgetValueText.textContent = minBudget;
+      budgetValueText.textContent = displayMax;
+      minSliderLabel.textContent = minBudget;
+      maxSliderLabel.textContent = displayMax;
+      machineMinPrice.textContent = minBudget;
+      machineMaxPrice.textContent = displayMax;
+
+      const filtered = getFilteredRestaurants();
+      renderDomeBalls(filtered);
+      renderPoolList(filtered);
+    }
+
+    function openResultModal(restaurant) {
+      modalBallPreview.style.backgroundColor = restaurant.color;
+      modalName.textContent = restaurant.name;
+      modalCategory.textContent = restaurant.category;
+      modalPrice.textContent = restaurant.priceLabel;
+      modalMustTry.textContent = restaurant.mustTry;
+      modalLocation.textContent = restaurant.location;
+      modalMapLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(restaurant.name + ' 大直')}`;
+      resultModal.classList.remove('hidden');
+    }
+
+    function closeResultModal() {
+      resultModal.classList.add('hidden');
+    }
+
+    function spinGacha() {
+      const pool = getFilteredRestaurants();
+      if (isSpinning || pool.length === 0) return;
+
+      isSpinning = true;
+      spinBtn.disabled = true;
+      closeResultModal();
+      droppedBallSlot.innerHTML = '<span class="text-[11px] text-slate-500 font-medium">轉動中...</span>';
+
+      domeContainer.classList.add('shaking');
+      knobBar.classList.remove('knob-spinning');
+      void knobBar.offsetWidth;
+      knobBar.classList.add('knob-spinning');
+
+      setTimeout(() => {
+        domeContainer.classList.remove('shaking');
+        const winner = pool[Math.floor(Math.random() * pool.length)];
+
+        // 在出蛋口顯示掉出的扭蛋
+        droppedBallSlot.innerHTML = '';
+        const dropped = document.createElement('div');
+        dropped.className = 'gacha-ball capsule-drop w-12 h-12';
+        dropped.style.backgroundColor = winner.color;
+        droppedBallSlot.appendChild(dropped);
+
+        // 寫入歷史紀錄
+        historyList = [winner, ...historyList].slice(0, 8);
+        renderHistory();
+
+        setTimeout(() => {
+          openResultModal(winner);
+          isSpinning = false;
+          spinBtn.disabled = false;
+        }, 550);
+      }, 900);
+    }
+
+    // 事件監聽
+    minBudgetSlider.addEventListener('input', (e) => {
+      minBudget = Number(e.target.value);
+      if (minBudget > maxBudget && maxBudget < 1200) {
+        maxBudget = minBudget;
+        budgetSlider.value = maxBudget;
+      }
+      updateAll();
+    });
+
+    budgetSlider.addEventListener('input', (e) => {
+      maxBudget = Number(e.target.value);
+      if (maxBudget < minBudget && maxBudget < 1200) {
+        minBudget = maxBudget;
+        minBudgetSlider.value = minBudget;
+      }
+      updateAll();
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const minVal = Number(btn.dataset.min || 0);
+        const maxVal = Number(btn.dataset.budget);
+        minBudget = minVal;
+        maxBudget = maxVal;
+        minBudgetSlider.value = minVal;
+        budgetSlider.value = maxVal;
+        document.querySelectorAll('.preset-btn').forEach(b => {
+          b.className = 'preset-btn py-2 px-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 text-xs font-bold text-slate-700 transition cursor-pointer';
+        });
+        btn.className = 'preset-btn py-2 px-1 rounded-xl border border-rose-300 bg-rose-50 text-xs font-bold text-rose-700 transition cursor-pointer';
+        updateAll();
+      });
+    });
+
+    document.querySelectorAll('.cat-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedCategory = btn.dataset.cat;
+        document.querySelectorAll('.cat-btn').forEach(b => {
+          b.className = 'cat-btn px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer';
+        });
+        btn.className = 'cat-btn px-3 py-1 rounded-full text-xs font-bold bg-slate-900 text-white cursor-pointer';
+        updateAll();
+      });
+    });
+
+    spinBtn.addEventListener('click', spinGacha);
+    modalSpinAgainBtn.addEventListener('click', spinGacha);
+    modalCloseBtn.addEventListener('click', closeResultModal);
+    resultModal.addEventListener('click', (e) => {
+      if (e.target === resultModal) closeResultModal();
+    });
+    clearHistoryBtn.addEventListener('click', () => {
+      historyList = [];
+      renderHistory();
+    });
+
+    // 初始化
+    updateAll();
+    renderHistory();
+  </script>
+</body>
+</html>
